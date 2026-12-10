@@ -86,6 +86,67 @@ namespace Ilha.EditorTools
 
         // ---------------------------------------------------------------- folders / URP
 
+        [MenuItem("Ilha/Validar Cena")]
+        public static void Validar()
+        {
+            Debug.Log($"[Ilha][Validar] SerializacaoAntes={EditorSettings.serializationMode} ({(int)EditorSettings.serializationMode})");
+            EditorSettings.serializationMode = SerializationMode.ForceText;
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[Ilha][Validar] SerializacaoDepois={EditorSettings.serializationMode} ({(int)EditorSettings.serializationMode})");
+
+            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            var terrenos = UnityEngine.Object.FindObjectsByType<Terrain>(FindObjectsSortMode.None);
+            var cristais = UnityEngine.Object.FindObjectsByType<Cristal>(FindObjectsSortMode.None);
+            var jogadores = UnityEngine.Object.FindObjectsByType<PlayerController>(FindObjectsSortMode.None);
+            var cameras = UnityEngine.Object.FindObjectsByType<CameraSeguir>(FindObjectsSortMode.None);
+            var managers = UnityEngine.Object.FindObjectsByType<GameManager>(FindObjectsSortMode.None);
+            var textos = UnityEngine.Object.FindObjectsByType<TextMeshProUGUI>(FindObjectsSortMode.None);
+            var volumes = UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None);
+
+            Debug.Log($"[Ilha][Validar] Cena={scene.name} Terrenos={terrenos.Length} Cristais={cristais.Length} " +
+                      $"Jogadores={jogadores.Length} Cameras={cameras.Length} GameManagers={managers.Length} " +
+                      $"TextosTMP={textos.Length} Volumes={volumes.Length}");
+
+            var rp = GraphicsSettings.defaultRenderPipeline;
+            Debug.Log($"[Ilha][Validar] Pipeline={rp?.GetType().Name} ({rp?.name})");
+
+            if (jogadores.Length > 0)
+            {
+                var player = jogadores[0].gameObject;
+                var animator = player.GetComponentInChildren<Animator>();
+                int starter = 0;
+                foreach (var mb in player.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    if (!mb) continue;
+                    string n = mb.GetType().Name;
+                    if (n == "ThirdPersonController" || n == "StarterAssetsInputs" || n == "BasicRigidBodyPush") starter++;
+                }
+                Debug.Log($"[Ilha][Validar] Jogador='{player.name}' pos={player.transform.position} " +
+                          $"Animator={(animator ? "sim" : "nao")} Avatar={(animator && animator.avatar ? "sim" : "nao")} " +
+                          $"Controller={(animator && animator.runtimeAnimatorController ? animator.runtimeAnimatorController.name : "nenhum")} " +
+                          $"ComponentesStarter={starter}");
+
+                var serialized = new SerializedObject(jogadores[0]);
+                var passos = serialized.FindProperty("sonsPasso");
+                var aterrissagem = serialized.FindProperty("somAterrissagem");
+                Debug.Log($"[Ilha][Validar] SonsPasso={(passos != null ? passos.arraySize : -1)} " +
+                          $"SomAterrissagem={(aterrissagem != null && aterrissagem.objectReferenceValue ? aterrissagem.objectReferenceValue.name : "nenhum")}");
+            }
+
+            if (terrenos.Length > 0)
+            {
+                var t = terrenos[0];
+                Debug.Log($"[Ilha][Validar] Terreno layers={t.terrainData.terrainLayers.Length} " +
+                          $"treeProtos={t.terrainData.treePrototypes.Length} detailProtos={t.terrainData.detailPrototypes.Length} " +
+                          $"pos={t.transform.position}");
+            }
+        }
+
+        // ---------------------------------------------------------------- folders / URP
+
         static void EnsureFolders()
         {
             EnsureFolder("Assets/Settings");
@@ -146,6 +207,7 @@ namespace Ilha.EditorTools
 
         static void ConfigureProjectSettings()
         {
+            EditorSettings.serializationMode = SerializationMode.ForceText;
             PlayerSettings.companyName = "Ilha dos Cristais";
             PlayerSettings.productName = "Ilha dos Cristais";
             PlayerSettings.colorSpace = ColorSpace.Linear;
@@ -267,6 +329,11 @@ namespace Ilha.EditorTools
             };
 
             PaintSplats(data);
+
+            string dataPath = IlhaDir + "/TerrainData.asset";
+            var existingData = AssetDatabase.LoadAssetAtPath<TerrainData>(dataPath);
+            if (existingData && existingData != data) AssetDatabase.DeleteAsset(dataPath);
+            AssetDatabase.CreateAsset(data, dataPath);
 
             var go = Terrain.CreateTerrainGameObject(data);
             go.name = "Terreno";
@@ -513,6 +580,16 @@ namespace Ilha.EditorTools
         {
             var agua = MakeMaterial("Agua", new Color(26f / 255f, 82f / 255f, 92f / 255f, 210f / 255f), 0.93f, true, Color.black);
 
+            var normal = EnsureWaterNormal();
+            if (normal)
+            {
+                agua.SetTexture("_BumpMap", normal);
+                agua.SetTextureScale("_BumpMap", new Vector2(6f, 6f));
+                agua.SetFloat("_BumpScale", 0.6f);
+                agua.EnableKeyword("_NORMALMAP");
+                EditorUtility.SetDirty(agua);
+            }
+
             var sea = GameObject.CreatePrimitive(PrimitiveType.Plane);
             sea.name = "Mar";
             sea.transform.position = Vector3.zero;
@@ -524,6 +601,71 @@ namespace Ilha.EditorTools
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             sea.AddComponent<AguaAnimada>();
+        }
+
+        static Texture2D EnsureWaterNormal()
+        {
+            string dest = TexDir + "/Ondas_Normal.tif";
+            string srcPath = null;
+            foreach (var guid in AssetDatabase.FindAssets("t:Texture2D Clouds_Heightmap"))
+            {
+                string candidate = AssetDatabase.GUIDToAssetPath(guid);
+                if (candidate.StartsWith("Assets/Ilha")) continue;
+                srcPath = candidate;
+                break;
+            }
+
+            if (!string.IsNullOrEmpty(srcPath) && srcPath.EndsWith(".tif", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!AssetDatabase.LoadAssetAtPath<Texture2D>(dest))
+                {
+                    AssetDatabase.CopyAsset(srcPath, dest);
+                }
+                var importer = AssetImporter.GetAtPath(dest) as TextureImporter;
+                if (importer)
+                {
+                    importer.textureType = TextureImporterType.NormalMap;
+                    importer.wrapMode = TextureWrapMode.Repeat;
+                    importer.SaveAndReimport();
+                }
+                var copied = AssetDatabase.LoadAssetAtPath<Texture2D>(dest);
+                if (copied) return copied;
+            }
+
+            return CreateProceduralNormal("Ondas_Normal");
+        }
+
+        static Texture2D CreateProceduralNormal(string name)
+        {
+            string path = TexDir + "/" + name + ".asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if (existing) return existing;
+
+            const int size = 128;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = name,
+                wrapMode = TextureWrapMode.Repeat
+            };
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)size;
+                    float v = y / (float)size;
+                    float l = Mathf.PerlinNoise((u - 1f / size) * 8f, v * 8f);
+                    float r = Mathf.PerlinNoise((u + 1f / size) * 8f, v * 8f);
+                    float d = Mathf.PerlinNoise(u * 8f, (v - 1f / size) * 8f);
+                    float up = Mathf.PerlinNoise(u * 8f, (v + 1f / size) * 8f);
+                    var n = new Vector3((l - r) * 2f, (d - up) * 2f, 1f).normalized;
+                    pixels[y * size + x] = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply(true, true);
+            AssetDatabase.CreateAsset(tex, path);
+            return tex;
         }
 
         static void CreateWind()
@@ -538,27 +680,45 @@ namespace Ilha.EditorTools
 
         static GameObject CreatePlayer(Terrain terrain)
         {
-            var model = FindCharacterModel();
-            GameObject player;
+            GameObject player = null;
 
-            if (model)
+            var prefab = FindCharacterPrefab();
+            if (prefab)
             {
-                player = UnityEngine.Object.Instantiate(model);
+                player = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                PrefabUtility.UnpackPrefabInstance(player, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
                 player.name = "Jogador";
+                RemoveStarterComponents(player);
+
                 var animator = player.GetComponentInChildren<Animator>();
                 if (animator)
                 {
-                    animator.runtimeAnimatorController = FindThirdPersonController();
+                    if (!animator.runtimeAnimatorController) animator.runtimeAnimatorController = FindThirdPersonController();
                     animator.applyRootMotion = false;
                 }
             }
             else
             {
-                player = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-                player.name = "Jogador";
-                var capsule = player.GetComponent<Collider>();
-                if (capsule) UnityEngine.Object.DestroyImmediate(capsule);
-                player.AddComponent<ProceduralAvatar>();
+                var model = FindCharacterModel();
+                if (model)
+                {
+                    player = UnityEngine.Object.Instantiate(model);
+                    player.name = "Jogador";
+                    var animator = player.GetComponentInChildren<Animator>();
+                    if (animator)
+                    {
+                        animator.runtimeAnimatorController = FindThirdPersonController();
+                        animator.applyRootMotion = false;
+                    }
+                }
+                else
+                {
+                    player = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                    player.name = "Jogador";
+                    var capsule = player.GetComponent<Collider>();
+                    if (capsule) UnityEngine.Object.DestroyImmediate(capsule);
+                    player.AddComponent<ProceduralAvatar>();
+                }
             }
 
             player.tag = "Player";
@@ -571,13 +731,62 @@ namespace Ilha.EditorTools
             controller.slopeLimit = 50f;
             controller.stepOffset = 0.3f;
 
-            if (!player.GetComponent<PlayerController>()) player.AddComponent<PlayerController>();
+            var playerController = player.GetComponent<PlayerController>();
+            if (!playerController) playerController = player.AddComponent<PlayerController>();
+            AssignFootstepSounds(playerController);
 
             Vector3 spawn = new Vector3(0f, 0f, 0f);
             spawn.y = GroundY(terrain, spawn.x, spawn.z) + 1.1f;
             player.transform.position = spawn;
 
             return player;
+        }
+
+        static void RemoveStarterComponents(GameObject player)
+        {
+            string[] toRemove = { "ThirdPersonController", "BasicRigidBodyPush", "StarterAssetsInputs", "PlayerInput" };
+            foreach (var behaviour in player.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (!behaviour) continue;
+                if (Array.IndexOf(toRemove, behaviour.GetType().Name) >= 0)
+                {
+                    UnityEngine.Object.DestroyImmediate(behaviour);
+                }
+            }
+        }
+
+        static void AssignFootstepSounds(PlayerController playerController)
+        {
+            var serialized = new SerializedObject(playerController);
+
+            var footstepGuids = AssetDatabase.FindAssets("t:AudioClip Player_Footstep");
+            Array.Sort(footstepGuids, (a, b) => string.Compare(AssetDatabase.GUIDToAssetPath(a), AssetDatabase.GUIDToAssetPath(b)));
+            var footsteps = new List<AudioClip>();
+            foreach (var guid in footstepGuids)
+            {
+                var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AssetDatabase.GUIDToAssetPath(guid));
+                if (clip) footsteps.Add(clip);
+            }
+
+            var passos = serialized.FindProperty("sonsPasso");
+            if (passos != null && footsteps.Count > 0)
+            {
+                passos.arraySize = footsteps.Count;
+                for (int i = 0; i < footsteps.Count; i++)
+                {
+                    passos.GetArrayElementAtIndex(i).objectReferenceValue = footsteps[i];
+                }
+            }
+
+            var landGuid = AssetDatabase.FindAssets("t:AudioClip Player_Land");
+            if (landGuid.Length > 0)
+            {
+                var land = AssetDatabase.LoadAssetAtPath<AudioClip>(AssetDatabase.GUIDToAssetPath(landGuid[0]));
+                var aterrissagem = serialized.FindProperty("somAterrissagem");
+                if (aterrissagem != null && land) aterrissagem.objectReferenceValue = land;
+            }
+
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         static void CreateCamera(GameObject player)
@@ -787,6 +996,13 @@ namespace Ilha.EditorTools
                 if (asset) return asset;
             }
             return null;
+        }
+
+        static GameObject FindCharacterPrefab()
+        {
+            var prefab = FindAsset<GameObject>("t:Prefab", "PlayerArmature");
+            if (prefab) return prefab;
+            return FindAsset<GameObject>("t:Prefab", "PlayerCapsule");
         }
 
         static GameObject FindCharacterModel()
