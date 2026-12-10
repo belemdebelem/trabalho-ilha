@@ -1,25 +1,46 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public sealed class CameraSeguir : MonoBehaviour
 {
     public Transform alvo;
-    public float distancia = 5f, alturaDoFoco = 1.5f, sensibilidade = 3f;
-    public float anguloMinimo = -20f, anguloMaximo = 70f;
-    float yaw, pitch = 15f;
+    public float distancia = 5f;
+    public float alturaDoFoco = 1.5f;
+    public float sensibilidade = 0.15f;
+    public float anguloMinimo = -20f;
+    public float anguloMaximo = 70f;
+    public float giroVerticalInicial = 15f;
+
+    float yaw;
+    float pitch;
+
+    void Awake()
+    {
+        pitch = giroVerticalInicial;
+    }
 
     void LateUpdate()
     {
         if (!alvo) return;
-        if (Cursor.lockState == CursorLockMode.Locked)
+
+        var mouse = Mouse.current;
+        if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
         {
-            yaw += Input.GetAxis("Mouse X") * sensibilidade;
-            pitch -= Input.GetAxis("Mouse Y") * sensibilidade;
+            Vector2 delta = mouse.delta.ReadValue();
+            yaw += delta.x * sensibilidade;
+            pitch -= delta.y * sensibilidade;
             pitch = Mathf.Clamp(pitch, anguloMinimo, anguloMaximo);
         }
-        var focus = alvo.position + Vector3.up * alturaDoFoco;
-        var rotation = Quaternion.Euler(pitch, yaw, 0);
-        var desired = focus - rotation * Vector3.forward * distancia;
-        if (Physics.Linecast(focus, desired, out var hit)) desired = hit.point + hit.normal * 0.2f;
+
+        Vector3 focus = alvo.position + Vector3.up * alturaDoFoco;
+        Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
+        Vector3 desired = focus - rotation * Vector3.forward * distancia;
+
+        if (Physics.Linecast(focus, desired, out RaycastHit hit))
+        {
+            desired = hit.point + hit.normal * 0.2f;
+        }
+
         transform.SetPositionAndRotation(desired, rotation);
     }
 }

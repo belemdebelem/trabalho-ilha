@@ -1,13 +1,22 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
+using TMPro;
 
 public sealed class GameManager : MonoBehaviour
 {
+    [Header("Interface")]
+    public TMP_Text textoPontos;
+    public TMP_Text textoTempo;
+    public GameObject painelVitoria;
+    public TMP_Text textoVitoria;
+
     Cristal[] cristais;
+    PlayerController jogador;
     int pontos;
     float tempo;
     bool venceu;
-    PlayerController jogador;
+
     bool mostrarFps;
     float intervaloFps;
     int quadrosNoIntervalo;
@@ -17,53 +26,112 @@ public sealed class GameManager : MonoBehaviour
     {
         cristais = FindObjectsOfType<Cristal>();
         foreach (var cristal in cristais) cristal.Coletado += OnCristalColetado;
+
         jogador = FindObjectOfType<PlayerController>();
-        Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
+
+        if (painelVitoria) painelVitoria.SetActive(false);
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+
+        AtualizarPlacar();
+        AtualizarTempo();
     }
+
     void Update()
     {
         if (!venceu) tempo += Time.deltaTime;
+
         intervaloFps += Time.unscaledDeltaTime;
         quadrosNoIntervalo++;
-        if (intervaloFps >= .5f)
+        if (intervaloFps >= 0.5f)
         {
             fps = Mathf.RoundToInt(quadrosNoIntervalo / intervaloFps);
-            intervaloFps = 0;
+            intervaloFps = 0f;
             quadrosNoIntervalo = 0;
         }
-        if (Input.GetKeyDown(KeyCode.F1)) mostrarFps = !mostrarFps;
-        if (Input.GetKeyDown(KeyCode.Escape))
+
+        var keyboard = Keyboard.current;
+        var mouse = Mouse.current;
+
+        if (keyboard != null)
         {
-            if (Cursor.lockState == CursorLockMode.Locked) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
-            else Sair();
+            if (keyboard.f1Key.wasPressedThisFrame) mostrarFps = !mostrarFps;
+
+            if (keyboard.escapeKey.wasPressedThisFrame)
+            {
+                if (Cursor.lockState == CursorLockMode.Locked)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
+                else
+                {
+                    Sair();
+                }
+            }
+
+            if (venceu && keyboard.rKey.wasPressedThisFrame)
+            {
+                SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            }
         }
-        if (Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0)) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
-        if (venceu && Input.GetKeyDown(KeyCode.R)) SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+
+        if (mouse != null && Cursor.lockState != CursorLockMode.Locked && mouse.leftButton.wasPressedThisFrame)
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
+        if (!venceu) AtualizarTempo();
     }
-    void OnCristalColetado(Cristal _) { pontos++; if (pontos >= cristais.Length) { venceu = true; if (jogador) jogador.CanMove = false; Cursor.lockState = CursorLockMode.None; Cursor.visible = true; } }
+
+    void OnCristalColetado(Cristal _)
+    {
+        pontos++;
+        AtualizarPlacar();
+
+        if (pontos >= cristais.Length) Vitoria();
+    }
+
+    void AtualizarPlacar()
+    {
+        if (textoPontos) textoPontos.text = $"Cristais: {pontos}/{cristais?.Length ?? 0}";
+    }
+
+    void AtualizarTempo()
+    {
+        if (textoTempo) textoTempo.text = Formatar(tempo);
+    }
+
+    void Vitoria()
+    {
+        venceu = true;
+        if (jogador) jogador.CanMove = false;
+        if (painelVitoria) painelVitoria.SetActive(true);
+        if (textoVitoria)
+        {
+            textoVitoria.text = $"Voce venceu!\nTempo final: {Formatar(tempo)}\nPressione R para jogar novamente";
+        }
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+    }
+
+    static string Formatar(float segundos)
+    {
+        int total = Mathf.FloorToInt(segundos);
+        return $"{total / 60:00}:{total % 60:00}";
+    }
+
     void OnGUI()
     {
-        var previousColor = GUI.color;
-        GUI.color = new Color(0, 0, 0, .48f);
-        GUI.Box(new Rect(12, 10, 250, 54), GUIContent.none);
-        GUI.Box(new Rect(Screen.width - 152, 10, 140, 54), GUIContent.none);
-        GUI.color = previousColor;
-        var style = new GUIStyle(GUI.skin.label) { fontSize = 25, fontStyle = FontStyle.Bold, normal = { textColor = Color.white } };
-        GUI.Label(new Rect(25, 17, 235, 40), $"Cristais: {pontos}/{cristais?.Length ?? 0}", style);
-        int seconds = Mathf.FloorToInt(tempo);
-        GUI.Label(new Rect(Screen.width - 143, 17, 125, 40), $"{seconds / 60:00}:{seconds % 60:00}", style);
-        if (mostrarFps) GUI.Label(new Rect(20, 70, 180, 30), $"FPS: {fps}", style);
-        var controlsStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, normal = { textColor = Color.white } };
-        GUI.color = new Color(0, 0, 0, .48f);
-        GUI.Box(new Rect(12, Screen.height - 91, 320, 78), GUIContent.none);
-        GUI.color = previousColor;
-        GUI.Label(new Rect(24, Screen.height - 84, 310, 68), "WASD mover   Shift correr   Espaço pular\nMouse olhar   Esc soltar cursor   F1 FPS", controlsStyle);
-        if (venceu)
+        if (!mostrarFps) return;
+        var style = new GUIStyle(GUI.skin.label)
         {
-            GUI.Box(new Rect(0, 0, Screen.width, Screen.height), GUIContent.none);
-            var centered = new GUIStyle(style) { fontSize = 42, alignment = TextAnchor.MiddleCenter };
-            GUI.Label(new Rect(0, 0, Screen.width, Screen.height), $"Você venceu!\nTempo: {seconds / 60:00}:{seconds % 60:00}\nPressione R para jogar novamente", centered);
-        }
+            fontSize = 20,
+            fontStyle = FontStyle.Bold,
+            normal = { textColor = Color.white }
+        };
+        GUI.Label(new Rect(16, 84, 220, 30), $"FPS: {fps}", style);
     }
 
     static void Sair()
