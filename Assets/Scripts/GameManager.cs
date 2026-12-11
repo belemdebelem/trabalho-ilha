@@ -17,17 +17,12 @@ public sealed class GameManager : MonoBehaviour
     float tempo;
     bool venceu;
 
-    bool mostrarFps;
-    float intervaloFps;
-    int quadrosNoIntervalo;
-    int fps;
-
     void Start()
     {
-        cristais = FindObjectsOfType<Cristal>();
+        cristais = FindObjectsByType<Cristal>(FindObjectsSortMode.None);
         foreach (var cristal in cristais) cristal.Coletado += OnCristalColetado;
 
-        jogador = FindObjectOfType<PlayerController>();
+        jogador = FindFirstObjectByType<PlayerController>();
 
         if (painelVitoria) painelVitoria.SetActive(false);
         Cursor.lockState = CursorLockMode.Locked;
@@ -41,22 +36,11 @@ public sealed class GameManager : MonoBehaviour
     {
         if (!venceu) tempo += Time.deltaTime;
 
-        intervaloFps += Time.unscaledDeltaTime;
-        quadrosNoIntervalo++;
-        if (intervaloFps >= 0.5f)
-        {
-            fps = Mathf.RoundToInt(quadrosNoIntervalo / intervaloFps);
-            intervaloFps = 0f;
-            quadrosNoIntervalo = 0;
-        }
-
         var keyboard = Keyboard.current;
         var mouse = Mouse.current;
 
         if (keyboard != null)
         {
-            if (keyboard.f1Key.wasPressedThisFrame) mostrarFps = !mostrarFps;
-
             if (keyboard.escapeKey.wasPressedThisFrame)
             {
                 if (Cursor.lockState == CursorLockMode.Locked)
@@ -120,18 +104,6 @@ public sealed class GameManager : MonoBehaviour
     {
         int total = Mathf.FloorToInt(segundos);
         return $"{total / 60:00}:{total % 60:00}";
-    }
-
-    void OnGUI()
-    {
-        if (!mostrarFps) return;
-        var style = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 20,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = Color.white }
-        };
-        GUI.Label(new Rect(16, 84, 220, 30), $"FPS: {fps}", style);
     }
 
     static void Sair()

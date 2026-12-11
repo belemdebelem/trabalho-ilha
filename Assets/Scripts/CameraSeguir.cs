@@ -10,23 +10,48 @@ public sealed class CameraSeguir : MonoBehaviour
     public float anguloMinimo = -20f;
     public float anguloMaximo = 70f;
     public float giroVerticalInicial = 15f;
+    public InputActionAsset acoes;
 
     float yaw;
     float pitch;
+    InputAction olhar;
 
     void Awake()
     {
         pitch = giroVerticalInicial;
+
+        var mapa = acoes ? acoes.FindActionMap("Player", false) : null;
+        if (mapa == null && InputSystem.actions) mapa = InputSystem.actions.FindActionMap("Player", false);
+        if (mapa != null) olhar = mapa.FindAction("Look", false);
+    }
+
+    void OnEnable()
+    {
+        olhar?.Enable();
+    }
+
+    void OnDisable()
+    {
+        olhar?.Disable();
     }
 
     void LateUpdate()
     {
         if (!alvo) return;
 
-        var mouse = Mouse.current;
-        if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
+        Vector2 delta = Vector2.zero;
+        if (olhar != null)
         {
-            Vector2 delta = mouse.delta.ReadValue();
+            delta = olhar.ReadValue<Vector2>();
+        }
+        else
+        {
+            var mouse = Mouse.current;
+            if (mouse != null) delta = mouse.delta.ReadValue();
+        }
+
+        if (Cursor.lockState == CursorLockMode.Locked)
+        {
             yaw += delta.x * sensibilidade;
             pitch -= delta.y * sensibilidade;
             pitch = Mathf.Clamp(pitch, anguloMinimo, anguloMaximo);

@@ -24,3 +24,6 @@ Builds/
 /Assets/Forst.meta
 /Assets/Starter Assets/
 /Assets/Starter Assets.meta
+
+# Pacote local de dependências para o laboratório (gerado, não versionado)
+/IlhaDosCristais_PacotesLab.zip

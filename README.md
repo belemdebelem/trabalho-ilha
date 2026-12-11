@@ -6,6 +6,46 @@
 
 ---
 
+## 0. Início rápido — abrir, executar e gerar build
+
+### Requisitos
+- Unity **6000.3.22f1** com **Windows Build Support (Mono)** instalado.
+- O repositório clonado e as dependências de cena disponíveis (abaixo).
+
+### Dependências de cena (fora do Git)
+A cena usa um subconjunto dos pacotes **Terrain Sample**, **Conifers [BOTD]** e **Starter Assets**. Por exigência do roteiro (não redistribuir assets de terceiros) e para manter o repositório leve, esses pacotes **não são versionados**. No laboratório, use uma das opções:
+
+1. **Pacote pronto (recomendado):** copie `IlhaDosCristais_PacotesLab.zip` para a raiz do clone e extraia. O zip preserva os caminhos `Assets/TerrainSampleAssets`, `Assets/Forst` e `Assets/Starter Assets`.
+2. **Asset Store:** importe Terrain Sample, Conifers [BOTD] e Starter Assets; aceite o TMP Essentials se solicitado.
+3. Se alguma referência faltar, abra o menu **Ilha/Gerar Cena Autorada** para regenerar a cena (o gerador usa fallbacks quando um pacote não está presente).
+
+### Abrir e executar
+1. Abra o projeto no Unity 6000.3.22f1.
+2. Abra `Assets/Scenes/Ilha.unity`.
+3. Pressione **Play**.
+
+### Controles
+- **WASD / setas:** mover
+- **Shift:** correr
+- **Espaço:** pular
+- **Mouse:** olhar
+- **F1:** mostrar/ocultar FPS
+- **Esc:** liberar cursor; pressionar de novo para sair
+- **R:** reiniciar após a vitória
+
+### Build e validação
+- **Ilha/Build/Windows** → `Builds/Windows/IlhaDosCristais.exe`
+- **Ilha/Build/Linux** → `Builds/Linux/IlhaDosCristais.x86_64`
+- **Ilha/Validar Cena** → confere contagens, pipeline, jogador, terreno, água, UI e input.
+
+### Estado de teste declarado
+- Build **Windows** compilado neste ambiente com D3D11; o `.exe` **não foi executado em uma máquina Windows**.
+- Build **Linux** executado fora do Editor (smoke test) sem exceções.
+- Meta de **FPS > 30** não foi medida formalmente no laboratório.
+- A cena e o TerrainData foram validados por rotina automatizada: 1 terreno, 10 cristais, 1 jogador, 1 câmera, 1 GameManager, 1 contador de FPS, 4 camadas de terreno, 3 protótipos de árvore e 5 detalhes `_Leve`.
+
+---
+
 ## 1. Missão e contexto
 
 Implemente um jogo 3D de exploração em terceira pessoa no Unity. O jogador deve percorrer uma ilha natural, encontrar e coletar todos os itens espalhados pelo cenário, contra o relógio. A referência visual é uma ilha com praia, floresta, montanha e mar; o item de coleta de referência é um cristal.

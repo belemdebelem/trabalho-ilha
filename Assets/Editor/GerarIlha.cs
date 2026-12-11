@@ -5,6 +5,7 @@ using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
@@ -50,6 +51,7 @@ namespace Ilha.EditorTools
 
                 EditorUtility.DisplayProgressBar("Ilha dos Cristais", "Plantando vegetacao...", 0.5f);
                 PopulateTrees(data);
+                CreateLightGrassPrefabs();
                 TryPopulateDetails(data);
 
                 CreateWater();
@@ -105,10 +107,12 @@ namespace Ilha.EditorTools
             var managers = UnityEngine.Object.FindObjectsByType<GameManager>(FindObjectsSortMode.None);
             var textos = UnityEngine.Object.FindObjectsByType<TextMeshProUGUI>(FindObjectsSortMode.None);
             var volumes = UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsSortMode.None);
+            var contadores = UnityEngine.Object.FindObjectsByType<ContadorFPS>(FindObjectsSortMode.None);
+            var aguas = UnityEngine.Object.FindObjectsByType<AguaAnimada>(FindObjectsSortMode.None);
 
             Debug.Log($"[Ilha][Validar] Cena={scene.name} Terrenos={terrenos.Length} Cristais={cristais.Length} " +
                       $"Jogadores={jogadores.Length} Cameras={cameras.Length} GameManagers={managers.Length} " +
-                      $"TextosTMP={textos.Length} Volumes={volumes.Length}");
+                      $"TextosTMP={textos.Length} Volumes={volumes.Length} ContadoresFPS={contadores.Length}");
 
             var rp = GraphicsSettings.defaultRenderPipeline;
             Debug.Log($"[Ilha][Validar] Pipeline={rp?.GetType().Name} ({rp?.name})");
@@ -132,16 +136,52 @@ namespace Ilha.EditorTools
                 var serialized = new SerializedObject(jogadores[0]);
                 var passos = serialized.FindProperty("sonsPasso");
                 var aterrissagem = serialized.FindProperty("somAterrissagem");
+                var acoesJogador = serialized.FindProperty("acoes");
                 Debug.Log($"[Ilha][Validar] SonsPasso={(passos != null ? passos.arraySize : -1)} " +
-                          $"SomAterrissagem={(aterrissagem != null && aterrissagem.objectReferenceValue ? aterrissagem.objectReferenceValue.name : "nenhum")}");
+                          $"SomAterrissagem={(aterrissagem != null && aterrissagem.objectReferenceValue ? aterrissagem.objectReferenceValue.name : "nenhum")} " +
+                          $"InputActionsJogador={(acoesJogador != null && acoesJogador.objectReferenceValue ? acoesJogador.objectReferenceValue.name : "nenhum")}");
+            }
+
+            if (cameras.Length > 0)
+            {
+                var cam = cameras[0];
+                var serialized = new SerializedObject(cam);
+                var acoesCamera = serialized.FindProperty("acoes");
+                Debug.Log($"[Ilha][Validar] CameraInputActions={(acoesCamera != null && acoesCamera.objectReferenceValue ? acoesCamera.objectReferenceValue.name : "nenhum")} " +
+                          $"GiroVertical={cam.giroVerticalInicial}");
+            }
+
+            foreach (var texto in textos)
+            {
+                bool outline = texto.fontSharedMaterial != null && texto.fontSharedMaterial.IsKeywordEnabled("OUTLINE_ON");
+                Debug.Log($"[Ilha][Validar] Texto={texto.name} Outline={(outline ? "sim" : "nao")} " +
+                          $"Fonte={(texto.font ? texto.font.name : "nenhuma")}");
+            }
+
+            if (aguas.Length > 0)
+            {
+                var renderer = aguas[0].GetComponent<Renderer>();
+                var material = renderer ? renderer.sharedMaterial : null;
+                var normal = material ? material.GetTexture("_BumpMap") : null;
+                var escala = material ? material.GetTextureScale("_BumpMap") : Vector2.zero;
+                Debug.Log($"[Ilha][Validar] Agua normal={(normal ? normal.name : "nenhum")} tiling={escala}");
             }
 
             if (terrenos.Length > 0)
             {
                 var t = terrenos[0];
+                int leves = 0;
+                var nomes = new List<string>();
+                foreach (var proto in t.terrainData.detailPrototypes)
+                {
+                    if (!proto.prototype) continue;
+                    nomes.Add(proto.prototype.name);
+                    if (proto.prototype.name.EndsWith("_Leve", StringComparison.OrdinalIgnoreCase)) leves++;
+                }
                 Debug.Log($"[Ilha][Validar] Terreno layers={t.terrainData.terrainLayers.Length} " +
                           $"treeProtos={t.terrainData.treePrototypes.Length} detailProtos={t.terrainData.detailPrototypes.Length} " +
-                          $"pos={t.transform.position}");
+                          $"detailLeve={leves} size={t.terrainData.size} heightmap={t.terrainData.heightmapResolution} " +
+                          $"pos={t.transform.position} nomesDetalhe={string.Join(",", nomes)}");
             }
         }
 
@@ -480,26 +520,116 @@ namespace Ilha.EditorTools
             Debug.Log($"[Ilha] Arvores: {trees.Count} instancias, {prefabs.Count} prototipos.");
         }
 
+        static void CreateLightGrassPrefabs()
+        {
+            string[] names = { "Grass_A", "Grass_B", "Fern_A", "Plant_B", "Bush_A" };
+            string matFolder = MatDir + "/GramaLeve";
+            string prefabFolder = PrefabDir + "/GramaLeve";
+            EnsureFolder(matFolder);
+            EnsureFolder(prefabFolder);
+
+            var shader = Shader.Find("Universal Render Pipeline/Simple Lit");
+            if (!shader) shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (!shader)
+            {
+                Debug.LogWarning("[Ilha] Shader URP para grama leve nao encontrado.");
+                return;
+            }
+
+            int criados = 0;
+            foreach (var name in names)
+            {
+                var src = FindAsset<GameObject>("t:Prefab", name);
+                if (!src) continue;
+                var srcFilter = src.GetComponentInChildren<MeshFilter>(true);
+                if (!srcFilter || !srcFilter.sharedMesh) continue;
+                var srcRenderer = srcFilter.GetComponent<MeshRenderer>();
+
+                Texture textura = null;
+                if (srcRenderer && srcRenderer.sharedMaterial)
+                {
+                    var origem = srcRenderer.sharedMaterial;
+                    if (origem.HasProperty("Base_Map")) textura = origem.GetTexture("Base_Map");
+                    if (!textura && origem.HasProperty("_BaseMap")) textura = origem.GetTexture("_BaseMap");
+                    if (!textura) textura = origem.mainTexture;
+                }
+
+                string matPath = matFolder + "/" + name + "_Leve.mat";
+                var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                if (!mat)
+                {
+                    mat = new Material(shader) { name = name + "_Leve" };
+                    SaveAsset(mat, matPath);
+                }
+
+                if (textura) mat.SetTexture("_BaseMap", textura);
+                mat.SetColor("_BaseColor", Color.white);
+                mat.SetFloat("_Cutoff", 0.5f);
+                mat.SetFloat("_AlphaClip", 1f);
+                mat.SetFloat("_Surface", 0f);
+                mat.SetFloat("_Cull", 0f);
+                mat.SetFloat("_Smoothness", 0.2f);
+                mat.EnableKeyword("_ALPHATEST_ON");
+                mat.SetOverrideTag("RenderType", "TransparentCutout");
+                mat.enableInstancing = true;
+                mat.renderQueue = (int)RenderQueue.AlphaTest;
+                EditorUtility.SetDirty(mat);
+
+                string prefabPath = prefabFolder + "/" + name + "_Leve.prefab";
+                if (!AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath))
+                {
+                    var go = new GameObject(name + "_Leve");
+                    var meshFilter = go.AddComponent<MeshFilter>();
+                    meshFilter.sharedMesh = srcFilter.sharedMesh;
+                    var meshRenderer = go.AddComponent<MeshRenderer>();
+                    meshRenderer.sharedMaterial = mat;
+                    meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
+                    meshRenderer.receiveShadows = false;
+                    meshRenderer.lightProbeUsage = LightProbeUsage.Off;
+                    meshRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                    PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
+                    UnityEngine.Object.DestroyImmediate(go);
+                }
+                criados++;
+            }
+
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[Ilha] Grama leve: {criados} prefabs URP Simple Lit.");
+        }
+
+        static GameObject FindLevePrefab(string name)
+        {
+            return AssetDatabase.LoadAssetAtPath<GameObject>(PrefabDir + "/GramaLeve/" + name + "_Leve.prefab");
+        }
+
         static void TryPopulateDetails(TerrainData data)
         {
             try
             {
                 string[] names = { "Grass_A", "Grass_B", "Fern_A", "Plant_B", "Bush_A" };
                 var protos = new List<DetailPrototype>();
+                int leves = 0;
                 foreach (var n in names)
                 {
-                    var prefab = FindAsset<GameObject>("t:Prefab", n);
+                    var prefab = FindLevePrefab(n);
+                    if (prefab) leves++;
+                    else prefab = FindAsset<GameObject>("t:Prefab", n);
                     if (!prefab) continue;
+
+                    bool grama = n.StartsWith("Grass", StringComparison.OrdinalIgnoreCase);
+                    float minSize = grama ? 1.6f : 2f;
+                    float maxSize = grama ? 2.4f : 3f;
+
                     protos.Add(new DetailPrototype
                     {
                         prototype = prefab,
                         usePrototypeMesh = true,
                         renderMode = DetailRenderMode.VertexLit,
                         useInstancing = true,
-                        minWidth = 1.6f,
-                        maxWidth = 2.4f,
-                        minHeight = 1.6f,
-                        maxHeight = 2.4f,
+                        minWidth = minSize,
+                        maxWidth = maxSize,
+                        minHeight = minSize,
+                        maxHeight = maxSize,
                         noiseSpread = 0.1f,
                         healthyColor = new Color(0.5f, 0.7f, 0.3f),
                         dryColor = new Color(0.6f, 0.55f, 0.25f)
@@ -527,7 +657,7 @@ namespace Ilha.EditorTools
                             float v = z / (float)(res - 1);
                             float h = data.GetInterpolatedHeight(u, v) / data.size.y;
                             float steep = data.GetSteepness(u, v);
-                            if (h > 0.13f && steep < 30f && Rng.NextDouble() < 0.28)
+                            if (h > 0.13f && steep < 30f && Rng.NextDouble() < 0.22)
                             {
                                 map[x, z] = 1 + Rng.Next(3);
                             }
@@ -535,7 +665,7 @@ namespace Ilha.EditorTools
                     }
                     data.SetDetailLayer(0, 0, layer, map);
                 }
-                Debug.Log($"[Ilha] Detalhes de vegetacao: {protos.Count} prototipos.");
+                Debug.Log($"[Ilha] Detalhes de vegetacao: {protos.Count} prototipos ({leves} leves).");
             }
             catch (Exception e)
             {
@@ -584,7 +714,7 @@ namespace Ilha.EditorTools
             if (normal)
             {
                 agua.SetTexture("_BumpMap", normal);
-                agua.SetTextureScale("_BumpMap", new Vector2(6f, 6f));
+                agua.SetTextureScale("_BumpMap", new Vector2(40f, 40f));
                 agua.SetFloat("_BumpScale", 0.6f);
                 agua.EnableKeyword("_NORMALMAP");
                 EditorUtility.SetDirty(agua);
@@ -624,8 +754,13 @@ namespace Ilha.EditorTools
                 var importer = AssetImporter.GetAtPath(dest) as TextureImporter;
                 if (importer)
                 {
-                    importer.textureType = TextureImporterType.NormalMap;
-                    importer.wrapMode = TextureWrapMode.Repeat;
+                    var settings = new TextureImporterSettings();
+                    importer.ReadTextureSettings(settings);
+                    settings.textureType = TextureImporterType.NormalMap;
+                    settings.convertToNormalMap = true;
+                    settings.heightmapScale = 0.08f;
+                    settings.wrapMode = TextureWrapMode.Repeat;
+                    importer.SetTextureSettings(settings);
                     importer.SaveAndReimport();
                 }
                 var copied = AssetDatabase.LoadAssetAtPath<Texture2D>(dest);
@@ -733,6 +868,7 @@ namespace Ilha.EditorTools
 
             var playerController = player.GetComponent<PlayerController>();
             if (!playerController) playerController = player.AddComponent<PlayerController>();
+            playerController.acoes = LoadInputActions();
             AssignFootstepSounds(playerController);
 
             Vector3 spawn = new Vector3(0f, 0f, 0f);
@@ -812,6 +948,7 @@ namespace Ilha.EditorTools
             follow.sensibilidade = 0.15f;
             follow.anguloMinimo = -20f;
             follow.anguloMaximo = 70f;
+            follow.acoes = LoadInputActions();
 
             go.transform.position = player.transform.position + new Vector3(0f, 3f, -5f);
         }
@@ -920,6 +1057,7 @@ namespace Ilha.EditorTools
             manager.textoTempo = textoTempo;
             manager.painelVitoria = panelObject;
             manager.textoVitoria = textoVitoria;
+            managerObject.AddComponent<ContadorFPS>();
         }
 
         static TextMeshProUGUI CreateText(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax,
@@ -939,7 +1077,30 @@ namespace Ilha.EditorTools
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = align;
             tmp.color = Color.white;
+
+            var fonte = tmp.font ? tmp.font : TMP_Settings.defaultFontAsset;
+            if (fonte) tmp.fontSharedMaterial = EnsureOutlineMaterial(fonte);
             return tmp;
+        }
+
+        static Material EnsureOutlineMaterial(TMP_FontAsset fonte)
+        {
+            if (!fonte || !fonte.material) return null;
+
+            string path = MatDir + "/TMP_Outline.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(fonte.material) { name = "TMP_Outline" };
+                SaveAsset(mat, path);
+            }
+
+            mat.EnableKeyword("OUTLINE_ON");
+            mat.SetFloat("_OutlineWidth", 0.2f);
+            mat.SetColor("_OutlineColor", Color.black);
+            mat.SetFloat("_OutlineSoftness", 0f);
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         // ---------------------------------------------------------------- helpers
@@ -1023,6 +1184,20 @@ namespace Ilha.EditorTools
             {
                 var controller = FindAsset<RuntimeAnimatorController>("t:AnimatorController", hint);
                 if (controller) return controller;
+            }
+            return null;
+        }
+
+        static InputActionAsset LoadInputActions()
+        {
+            const string path = IlhaDir + "/Input/IlhaInputActions.inputactions";
+            var asset = AssetDatabase.LoadAssetAtPath<InputActionAsset>(path);
+            if (asset) return asset;
+
+            foreach (var guid in AssetDatabase.FindAssets("t:InputActionAsset"))
+            {
+                string candidate = AssetDatabase.GUIDToAssetPath(guid);
+                if (candidate.StartsWith(IlhaDir)) return AssetDatabase.LoadAssetAtPath<InputActionAsset>(candidate);
             }
             return null;
         }

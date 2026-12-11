@@ -19,6 +19,9 @@ public sealed class PlayerController : MonoBehaviour
     [SerializeField] AudioClip[] sonsPasso;
     [SerializeField] AudioClip somAterrissagem;
 
+    [Header("Input (Input System)")]
+    public InputActionAsset acoes;
+
     static readonly int SpeedId = Animator.StringToHash("Speed");
     static readonly int MotionSpeedId = Animator.StringToHash("MotionSpeed");
     static readonly int GroundedId = Animator.StringToHash("Grounded");
@@ -30,6 +33,10 @@ public sealed class PlayerController : MonoBehaviour
     AudioSource audioSource;
     Vector3 velocity;
     Vector3 spawnPoint;
+
+    InputAction mover;
+    InputAction saltar;
+    InputAction correr;
 
     public bool CanMove { get; set; } = true;
 
@@ -50,6 +57,29 @@ public sealed class PlayerController : MonoBehaviour
         }
         audioSource.playOnAwake = false;
         spawnPoint = transform.position;
+
+        var mapa = acoes ? acoes.FindActionMap("Player", false) : null;
+        if (mapa == null && InputSystem.actions) mapa = InputSystem.actions.FindActionMap("Player", false);
+        if (mapa != null)
+        {
+            mover = mapa.FindAction("Move", false);
+            saltar = mapa.FindAction("Jump", false);
+            correr = mapa.FindAction("Sprint", false);
+        }
+    }
+
+    void OnEnable()
+    {
+        mover?.Enable();
+        saltar?.Enable();
+        correr?.Enable();
+    }
+
+    void OnDisable()
+    {
+        mover?.Disable();
+        saltar?.Disable();
+        correr?.Disable();
     }
 
     void Update()
@@ -60,15 +90,24 @@ public sealed class PlayerController : MonoBehaviour
         bool run = false;
         bool jump = false;
 
-        var keyboard = Keyboard.current;
-        if (keyboard != null)
+        if (mover != null)
         {
-            if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) input.y += 1f;
-            if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) input.y -= 1f;
-            if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) input.x += 1f;
-            if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) input.x -= 1f;
-            run = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
-            jump = keyboard.spaceKey.wasPressedThisFrame;
+            input = mover.ReadValue<Vector2>();
+            run = correr != null && correr.IsPressed();
+            jump = saltar != null && saltar.WasPressedThisFrame();
+        }
+        else
+        {
+            var keyboard = Keyboard.current;
+            if (keyboard != null)
+            {
+                if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) input.y += 1f;
+                if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) input.y -= 1f;
+                if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) input.x += 1f;
+                if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) input.x -= 1f;
+                run = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
+                jump = keyboard.spaceKey.wasPressedThisFrame;
+            }
         }
 
         input = Vector2.ClampMagnitude(input, 1f);
