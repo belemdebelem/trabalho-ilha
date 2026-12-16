@@ -11,11 +11,14 @@ public sealed class GameManager : MonoBehaviour
     public GameObject painelVitoria;
     public TMP_Text textoVitoria;
 
+    [Header("Regras")]
+    public float tempoLimite = 120f;
+
     Cristal[] cristais;
     PlayerController jogador;
     int pontos;
     float tempo;
-    bool venceu;
+    bool encerrou;
 
     void Start()
     {
@@ -34,7 +37,18 @@ public sealed class GameManager : MonoBehaviour
 
     void Update()
     {
-        if (!venceu) tempo += Time.deltaTime;
+        if (!encerrou)
+        {
+            tempo += Time.deltaTime;
+            if (tempo >= tempoLimite)
+            {
+                tempo = tempoLimite;
+                AtualizarTempo();
+                Derrota();
+                return;
+            }
+            AtualizarTempo();
+        }
 
         var keyboard = Keyboard.current;
         var mouse = Mouse.current;
@@ -54,7 +68,7 @@ public sealed class GameManager : MonoBehaviour
                 }
             }
 
-            if (venceu && keyboard.rKey.wasPressedThisFrame)
+            if (encerrou && keyboard.rKey.wasPressedThisFrame)
             {
                 SceneManager.LoadScene(SceneManager.GetActiveScene().name);
             }
@@ -65,12 +79,11 @@ public sealed class GameManager : MonoBehaviour
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
         }
-
-        if (!venceu) AtualizarTempo();
     }
 
     void OnCristalColetado(Cristal _)
     {
+        if (encerrou) return;
         pontos++;
         AtualizarPlacar();
 
@@ -84,17 +97,40 @@ public sealed class GameManager : MonoBehaviour
 
     void AtualizarTempo()
     {
-        if (textoTempo) textoTempo.text = Formatar(tempo);
+        if (!textoTempo) return;
+        if (tempoLimite > 0f)
+        {
+            float restante = Mathf.Max(0f, tempoLimite - tempo);
+            textoTempo.text = $"Tempo: {Formatar(restante)}";
+        }
+        else
+        {
+            textoTempo.text = $"Tempo: {Formatar(tempo)}";
+        }
     }
 
     void Vitoria()
     {
-        venceu = true;
+        encerrou = true;
         if (jogador) jogador.CanMove = false;
         if (painelVitoria) painelVitoria.SetActive(true);
         if (textoVitoria)
         {
             textoVitoria.text = $"Voce venceu!\nTempo final: {Formatar(tempo)}\nPressione R para jogar novamente";
+        }
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+    }
+
+    void Derrota()
+    {
+        if (encerrou) return;
+        encerrou = true;
+        if (jogador) jogador.CanMove = false;
+        if (painelVitoria) painelVitoria.SetActive(true);
+        if (textoVitoria)
+        {
+            textoVitoria.text = "Tempo esgotado!\nPressione R para tentar novamente";
         }
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;

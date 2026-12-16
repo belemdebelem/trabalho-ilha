@@ -31,7 +31,10 @@ A cena usa um subconjunto dos pacotes **Terrain Sample**, **Conifers [BOTD]** e 
 - **Mouse:** olhar
 - **F1:** mostrar/ocultar FPS
 - **Esc:** liberar cursor; pressionar de novo para sair
-- **R:** reiniciar após a vitória
+- **R:** reiniciar após vitória ou derrota
+
+### Regra
+- Colete os 10 cristais antes do tempo acabar (**120 s**). Se o tempo zerar, o jogador perde e pode reiniciar com **R**.
 
 ### Build e validação
 - **Ilha/Build/Windows** → `Builds/Windows/IlhaDosCristais.exe`

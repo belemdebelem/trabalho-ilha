@@ -1057,6 +1057,7 @@ namespace Ilha.EditorTools
             manager.textoTempo = textoTempo;
             manager.painelVitoria = panelObject;
             manager.textoVitoria = textoVitoria;
+            manager.tempoLimite = 120f;
             managerObject.AddComponent<ContadorFPS>();
         }
 
